@@ -9,6 +9,20 @@ const {site,assert}=require('./helpers.cjs');
     await page.locator('[data-view="explorer"]').click();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${theme} ${width}`);
     const search=await page.locator('#search').boundingBox();assert.ok(search.x>=0&&search.x+search.width<=width);
+    if(width===1024){
+     const count=page.locator('#nav-count');
+     assert.equal(await count.evaluate(element=>{
+      const text=document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+     }),1,'The device count stays on one line in the narrow sidebar');
+    }
+    if(width>=1920){
+     const table=await page.locator('.table-scroll table').boundingBox();
+     const name=await page.locator('#sort-name').boundingBox();
+     const score=await page.locator('#sort-score').boundingBox();
+     assert.ok(table.width<=1120&&name.width>score.width,'On wide screens the table is capped and names get more space than scores');
+    }
     if(width<=390){
      assert.ok(search.y+search.height<640,'Search should fit on the first mobile screen');
      assert.ok(await page.locator('#theme').isVisible(),'Theme switch should be available on mobile');
