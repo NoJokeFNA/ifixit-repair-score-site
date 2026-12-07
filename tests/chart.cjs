@@ -4,7 +4,10 @@ const {site, device, assert} = require('./helpers.cjs');
   await site(async page => {
     assert.equal(await page.locator('#device-rows tr').count(),3);
     assert.ok((await page.locator('[data-score="0"]').getAttribute('aria-label')).includes('1 devices'));
-    await page.locator('[data-score="0"]').click();
+    const zero = page.locator('[data-score="0"]');
+    await zero.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await zero.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.device-name').innerText(),'Zero Phone');
     await page.locator('[data-score="0"]').click();
     assert.equal(await page.locator('#device-rows tr').count(),3);
