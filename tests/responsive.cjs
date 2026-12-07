@@ -18,15 +18,25 @@ const {site,assert}=require('./helpers.cjs');
     }
     await page.locator('[data-view="comparison"]').click();await page.locator('[data-compare-mode="devices"]').click();
     const before=await page.locator('#main').boundingBox();
-    const button=await page.locator('.compare-empty .button').boundingBox();assert.ok(button.height<=44);
+    const button=await page.locator('.compare-empty .button').boundingBox();assert.ok(button.height>=44);
     await page.locator('[data-compare-mode="rubrics"]').click();const after=await page.locator('#main').boundingBox();
     assert.equal(before.width,after.width);assert.equal(before.x,after.x);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Rubric overflow '+width);
     await page.locator('.footer-about').click();assert.ok(await page.locator('#about-view').isVisible());
    }
   }
+  await page.setViewportSize({width:320,height:780});
+  await page.locator('[data-view="explorer"]').click();
+  await page.addStyleTag({content:'* {line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important} p {margin-bottom:2em!important}'});
+  assert.equal(await page.locator('.distribution').evaluate(chart => {
+    const bounds = chart.getBoundingClientRect();
+    return [...chart.querySelectorAll('button:not([hidden])')].every(button => {
+      const target = button.getBoundingClientRect();
+      return target.x >= bounds.x && target.right <= bounds.right;
+    });
+  }), true, 'Chart controls stay within the chart with WCAG text spacing');
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
  });
- console.log('320-3440px layouts in both themes, compact buttons and no comparison-width jump passed');
+ console.log('320-3440px layouts in both themes, minimum target sizes and no comparison-width jump passed');
 })().catch(e=>{console.error(e);process.exit(1);});
