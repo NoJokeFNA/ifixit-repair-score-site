@@ -46,6 +46,12 @@ class DeviceResolutionTests(unittest.TestCase):
         self.assertEqual(resolve_device(client, "Old_phone")[1], "WIKI")
         self.assertEqual(client.get_wiki.call_args.args, ("WIKI", "New_phone"))
 
+    def test_topic_prefix_is_not_assumed_to_be_a_category_from_wiki(self):
+        client = Mock(get_wiki=Mock(return_value=page(raw="[redirect|Topic:New phone]")))
+        with self.assertRaisesRegex(DataQualityError, "Unsupported device redirect: Topic:"):
+            resolve_device(client, "Old_phone", "WIKI")
+        client.get_wiki.assert_called_once_with("WIKI", "Old_phone")
+
     def test_loops_unsupported_targets_and_invalid_payloads_are_rejected(self):
         for payload in [page(raw="[redirect|Category:Old phone]"), page(raw="[redirect|User:Someone]"), {}]:
             with self.subTest(payload=payload), self.assertRaises(DataQualityError):
@@ -114,6 +120,43 @@ class DeviceImportTests(unittest.TestCase):
         self.assertEqual(report["status"], "passed")
         self.assertEqual(report["metrics"]["regional_variants"]["lost"], 0)
         client.get_category_variants.assert_called_once_with("New_phone")
+
+    def test_topic_redirect_consolidates_duplicate_into_existing_category(self):
+        old, canonical = "OnePlus 9 RT 5G", "OnePlus 9RT 5G"
+        before = [
+            {"name": old, "title": "OnePlus_9_RT_5G", "wikiid": 653204, "wiki_namespace": "CATEGORY"},
+            {"name": canonical, "title": "OnePlus_9RT_5G", "wikiid": 653095, "wiki_namespace": "CATEGORY"},
+        ]
+        client = Mock()
+        client.get_wiki.side_effect = [page(old, 653204, f"[redirect|Topic:{canonical}]"), page(canonical, 653095)]
+        client.get_category_variants.return_value = {"topic_variants": []}
+        after = self.collect(client, [canonical], before)
+        self.assertEqual([(row["name"], row["wikiid"]) for row in after], [(canonical, 653095)])
+        self.assertEqual(
+            after[0]["redirects"], [{"namespace": "CATEGORY", "title": "OnePlus_9_RT_5G", "wikiid": 653204}]
+        )
+        client.get_category_variants.assert_called_once_with("OnePlus_9RT_5G")
+
+        sources = [{"source_url": "https://example.com/phone", "repairability_score": 7}]
+        report = compare_snapshots(sources, sources, before, after)
+        self.assertEqual(report["status"], "warning")
+        self.assertEqual(report["renames"], [])
+        self.assertEqual(report["losses"]["devices"], [old])
+        self.assertIn(f"{old}: confirmed redirect into existing device {canonical}", report["warnings"])
+
+        # A redirect must originate at the prior wiki ID, not just a similar title.
+        unverified = [dict(after[0], redirects=[dict(after[0]["redirects"][0], wikiid=99)])]
+        rejected = compare_snapshots(sources, sources, before, unverified)
+        self.assertEqual(rejected["status"], "blocked")
+        self.assertIn(f"Wiki ID and redirect disagree about previous device: {canonical}", rejected["errors"])
+
+        # Retirement of the alias does not waive independent data-loss checks.
+        before[0]["model_identification"] = {
+            "variants": [{"name": f"Variant {i}", "variant_id": i + 1} for i in range(3)]
+        }
+        lost_variants = compare_snapshots(sources, sources, before, after)
+        self.assertEqual(lost_variants["status"], "blocked")
+        self.assertEqual(lost_variants["metrics"]["regional_variants"]["lost"], 3)
 
     def test_cross_namespace_move_records_evidence_but_never_copies_old_variants(self):
         before = [

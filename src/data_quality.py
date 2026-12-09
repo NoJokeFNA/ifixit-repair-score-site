@@ -75,6 +75,9 @@ def compare_snapshots(previous_sources, sources, previous_devices, devices) -> d
         report["errors"].append("Candidate snapshots contain duplicate identities")
     previous_by_name = {row["name"]: row for row in previous_devices or []}
     previous_by_id = {row["wikiid"]: row for row in previous_devices or [] if row.get("wikiid") is not None}
+    wiki_ids = [row["wikiid"] for row in devices if row.get("wikiid") is not None]
+    candidate_wiki_ids = set(wiki_ids)
+    consolidated_names = set()
 
     def model_identity(row):
         identity = row.get("model_identification") or {}
@@ -110,7 +113,28 @@ def compare_snapshots(previous_sources, sources, previous_devices, devices) -> d
             previous = previous_by_name[aliases[0]]
             matched_by = "redirect"
         elif previous is not None and aliases and previous["name"] not in aliases:
-            report["errors"].append(f"Wiki ID and redirect disagree about previous device: {row['name']}")
+            alias = previous_by_name[aliases[0]] if len(aliases) == 1 else None
+            redirects = row.get("redirects") or []
+            # A vanished category can point into a previously published category whose identity did not change.
+            if (
+                alias
+                and previous["name"] == row["name"]
+                and alias["name"] not in device_ids
+                and row.get("source_status") == "verified"
+                and not row.get("import_error")
+                and row.get("wiki_namespace") == "CATEGORY"
+                and previous.get("wiki_namespace") == "CATEGORY"
+                and alias.get("wiki_namespace") == "CATEGORY"
+                and isinstance(alias.get("wikiid"), int)
+                and alias["wikiid"] not in candidate_wiki_ids
+                and alias.get("title")
+                and redirects
+                and redirects[0] == {"namespace": "CATEGORY", "title": alias["title"], "wikiid": alias["wikiid"]}
+            ):
+                consolidated_names.add(alias["name"])
+                report["warnings"].append(f"{alias['name']}: confirmed redirect into existing device {row['name']}")
+            else:
+                report["errors"].append(f"Wiki ID and redirect disagree about previous device: {row['name']}")
         model = model_identity(row)
         if (
             previous is None
@@ -154,8 +178,7 @@ def compare_snapshots(previous_sources, sources, previous_devices, devices) -> d
                     "matched_by": matched_by,
                 }
             )
-    wiki_ids = [row["wikiid"] for row in devices if row.get("wikiid") is not None]
-    if len(set(wiki_ids)) != len(wiki_ids) or len(set(candidate_keys.values())) != len(devices):
+    if len(candidate_wiki_ids) != len(wiki_ids) or len(set(candidate_keys.values())) != len(devices):
         report["errors"].append("Candidate snapshots contain duplicate resolved device identities")
 
     def device_key(row):
@@ -186,7 +209,7 @@ def compare_snapshots(previous_sources, sources, previous_devices, devices) -> d
     before_scored = {row["name"] for row in previous_devices or [] if row.get("france_repairability_score") is not None}
     before_ifixit = {row["name"] for row in previous_devices or [] if row.get("repairability_score") is not None}
     compare("source_products", before_sources, set(source_ids))
-    compare("devices", before_devices, {device_key(row) for row in devices}, removed_names)
+    compare("devices", before_devices, {device_key(row) for row in devices}, removed_names | consolidated_names)
     compare(
         "device_images",
         {row["name"] for row in previous_devices or [] if (row.get("image") or {}).get("thumbnail")},
