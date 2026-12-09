@@ -28,7 +28,11 @@ def resolve_device(client, title, namespace="CATEGORY"):
         target = redirect.group(1).strip()
         if ":" in target:
             prefix, target = target.split(":", 1)
-            namespace = {"category": "CATEGORY", "device": "CATEGORY", "wiki": "WIKI"}.get(prefix.casefold())
+            prefix = prefix.casefold()
+            # iFixit also uses Topic: for redirects between device categories.
+            if prefix == "topic" and namespace == "CATEGORY":
+                prefix = "category"
+            namespace = {"category": "CATEGORY", "device": "CATEGORY", "wiki": "WIKI"}.get(prefix)
             if namespace is None:
                 raise DataQualityError(f"Unsupported device redirect: {redirect.group(1)}")
         title = _DeviceDataUtils.to_ifixit_title(target)
