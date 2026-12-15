@@ -6,7 +6,7 @@
     "check:assets": "npm run build && git diff --exit-code -- styles.css assets/icons.js assets/mono.woff2 assets/licenses"
   },
   "devDependencies": {
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "lucide": "1.88.0"
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "lucide": "1.91.0"
   }
 }
