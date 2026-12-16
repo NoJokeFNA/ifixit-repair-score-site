@@ -149,3 +149,48 @@ Each check is recorded in the GitHub Actions run summary, including checks that
 find no changes. Frontend npm updates are built and tested in their PR. The asset
 workflow on `gh-pages` rebuilds and commits the local fonts, icons and CSS after
 merge, then explicitly requests the configured Pages branch build.
+
+## Preparing automated EPREL data
+
+Use the [EPREL request page](https://eprel.ec.europa.eu/screen/requestpublicapikey)
+for an official key. Store it as `EPREL_API_KEY` in GitHub Actions secrets or
+in a local environment for the collector. The manual **Check EPREL API access**
+workflow makes one detail request by default. It records the outcome without
+logging the key or storing responses. A successful detail check alone does not
+prove the key can list models because that record is also publicly retrievable.
+
+Once the official documentation confirms the catalog contract for this key,
+enable the workflow's optional catalog probe. It reads only one result. Check
+the documented header, search path, supported page parameters, response shape,
+product-type enums, request limits, and how removed or blocked registrations
+appear. The provisional catalog adapter expects `X-Api-Key`, `_page`, `_limit`,
+and a response with total `size` and flat `hits`. The detail fields were checked
+against EPREL registration 2402623. A keyed catalog test is still required.
+
+With those checks complete, generate a feed against the current published
+device JSON. Use the documented limits and choose a refresh interval shorter
+than the configured expiry. Supply values for the placeholders below.
+
+```sh
+python src/eprel_api.py build \
+  --devices /path/to/devices_with_scores.json \
+  --output /path/outside/git/eprel-live.json \
+  --page-size PAGE_SIZE --max-pages PAGE_CAP --page-delay SECONDS --ttl-hours HOURS
+```
+
+The build validates the complete catalog before replacing the output. It skips
+tablets, blocked and unavailable records, and entries without a declared rating.
+The output contains matched or ambiguous model evidence and the source credit.
+Contact information and raw responses are excluded. Each successful run replaces
+the snapshot, so registrations that disappear from the catalog disappear from
+the feed. A failed import keeps the previous file available up to its expiry.
+
+Publish a successful candidate by replacing a single JSON object on an HTTPS
+host you control. Configure CORS for the GitHub Pages origin and use a short
+cache lifetime or revalidation. Avoid permanent public versions, Git commits,
+and CI artifacts for the API feed so corrections and removals can take effect.
+Keep the API key and storage write access on the collector side. The Pages
+frontend accepts the public read URL via the `eprel-snapshot-url` meta tag. A
+nonempty URL activates the new feed. Once its data has been verified, schedule
+the collector and host update at the approved cadence. Review model matches
+and verify the disappearance of a removed entry before enabling the live URL.

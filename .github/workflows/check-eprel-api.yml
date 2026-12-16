@@ -1,0 +1,36 @@
+name: Check EPREL API access
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_catalog:
+        description: Test one catalog result after confirming the API documentation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify the API response
+        env:
+          EPREL_API_KEY: ${{ secrets.EPREL_API_KEY }}
+          EPREL_CHECK_CATALOG: ${{ inputs.check_catalog }}
+        run: |
+          args=()
+          if [[ "$EPREL_CHECK_CATALOG" == true ]]; then
+            args+=(--catalog)
+          fi
+          python src/eprel_api.py check "${args[@]}"

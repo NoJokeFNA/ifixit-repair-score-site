@@ -1,7 +1,6 @@
 """Match reviewed EU repairability labels to exact iFixit model numbers."""
 
 import math
-import re
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
@@ -18,7 +17,12 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
     snapshot = read_object_snapshot(snapshot_path)
     if not snapshot or not isinstance(snapshot.get("records"), list) or not snapshot["records"]:
         raise DataQualityError("EPREL pilot requires a nonempty reviewed snapshot")
-    checked_on = snapshot.get("checked_on")
+    if any(not isinstance(record, dict) or not record.get("evidence_url") for record in snapshot["records"]):
+        raise DataQualityError("EPREL pilot records require a manufacturer source")
+    return match_eprel_records(devices, snapshot["records"], snapshot.get("checked_on"))
+
+
+def match_eprel_records(devices: list[dict], records: list[dict], checked_on: str) -> dict:
     try:
         if date.fromisoformat(checked_on).isoformat() != checked_on:
             raise ValueError
@@ -27,7 +31,7 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
 
     registrations = set()
     by_model = defaultdict(list)
-    for record in snapshot["records"]:
+    for record in records:
         if not isinstance(record, dict):
             raise DataQualityError("Invalid EPREL snapshot record")
         brand, model = record.get("brand"), record.get("model_number")
@@ -39,7 +43,8 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
             not isinstance(brand, str)
             or not brand.strip()
             or not isinstance(model, str)
-            or not re.fullmatch(r"[A-Z0-9][A-Z0-9+./_()-]*", model)
+            or not model.strip()
+            or not model.isprintable()
             or type(registration) is not int
             or registration <= 0
             or registration in registrations
@@ -47,10 +52,10 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
             or not math.isfinite(index)
             or not 1 <= index <= 5
             or grade != next(grade for grade, lower in CLASS_MINIMUM_INDEX if index >= lower)
-            or parsed is None
-            or parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username is not None
+            or (
+                evidence is not None
+                and (parsed is None or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None)
+            )
         ):
             raise DataQualityError(f"Invalid or duplicate EPREL record: {registration!r}")
         registrations.add(registration)
@@ -61,7 +66,7 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
                 "repairability_class": grade,
                 "index": index,
                 "source_url": f"https://eprel.ec.europa.eu/qr/{registration}",
-                "evidence_url": evidence,
+                **({"evidence_url": evidence} if evidence else {}),
             }
         )
 
@@ -83,6 +88,7 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
         candidates.append(sources)
 
     for device, sources in zip(devices, candidates, strict=True):
+        device.pop("eprel_repairability", None)
         if device.get("source_status") == "not_found":
             continue
         if not sources:
