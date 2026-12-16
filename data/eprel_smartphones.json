@@ -1,0 +1,61 @@
+{
+  "checked_on": "2026-12-16",
+  "records": [
+    {
+      "brand": "Apple",
+      "model_number": "A3287",
+      "registration_id": 2251146,
+      "repairability_class": "C",
+      "index": 2.8,
+      "evidence_url": "https://www.apple.com/de/iphone-16/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3520",
+      "registration_id": 2402623,
+      "repairability_class": "C",
+      "index": 2.82,
+      "evidence_url": "https://www.apple.com/de/iphone-17/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3634",
+      "registration_id": 2556297,
+      "repairability_class": "C",
+      "index": 2.79,
+      "evidence_url": "https://www.apple.com/de/iphone-17e/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3517",
+      "registration_id": 2402612,
+      "repairability_class": "C",
+      "index": 2.85,
+      "evidence_url": "https://www.apple.com/de/iphone-air/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3714",
+      "registration_id": 2774822,
+      "repairability_class": "C",
+      "index": 3.14,
+      "evidence_url": "https://www.apple.com/de/iphone-18-pro/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3717",
+      "registration_id": 2774823,
+      "repairability_class": "C",
+      "index": 3.14,
+      "evidence_url": "https://www.apple.com/de/iphone-18-pro/specs/"
+    },
+    {
+      "brand": "Apple",
+      "model_number": "A3720",
+      "registration_id": 2774825,
+      "repairability_class": "C",
+      "index": 2.65,
+      "evidence_url": "https://www.apple.com/de/iphone-duo/specs/"
+    }
+  ]
+}

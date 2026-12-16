@@ -228,6 +228,16 @@ def compare_snapshots(previous_sources, sources, previous_devices, devices) -> d
         {device_key(row) for row in devices if row.get("repairability_score") is not None},
         removed_names,
     )
+    compare(
+        "eprel_matches",
+        {
+            row["name"]
+            for row in previous_devices or []
+            if (row.get("eprel_repairability") or {}).get("status") == "matched"
+        },
+        {device_key(row) for row in devices if (row.get("eprel_repairability") or {}).get("status") == "matched"},
+        removed_names,
+    )
 
     def identified(rows, key):
         return {key(row) for row in rows or [] if (row.get("model_identification") or {}).get("model_numbers")}
@@ -316,6 +326,15 @@ def summarize(report: dict) -> str:
                 f"current rate: {api['current_rate']}/s; throttling responses: {api['throttles']}."
             ),
         ]
+    if eprel := report.get("eprel"):
+        statuses = ", ".join(f"{key}: {count}" for key, count in eprel["match_statuses"].items())
+        lines += [
+            "",
+            f"EPREL pilot: {eprel['reviewed_registrations']} reviewed registrations ({eprel['checked_on']}).",
+            f"Device matches: {statuses}.",
+        ]
+        if unmatched := eprel["unmatched_registrations"]:
+            lines.append("Registrations without a device match: " + ", ".join(map(str, unmatched)) + ".")
     if report.get("renames"):
         lines += ["", "### Verified renames"]
         lines.extend(

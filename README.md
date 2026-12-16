@@ -40,6 +40,28 @@ French score matching:
 - Intentionally conservative: a source listing without 5G cannot establish a score for a 5G device. Missing matches do not mean the device is unrepairable. Additional aliases require model-specific evidence and regression tests.
 - Coordinate rollout with the `gh-pages` frontend containing `tests/france.cjs`; the daily publication workflow requires that check. Keep the Beta label until outstanding source conflicts and model aliases have been reviewed.
 
+## EU repairability pilot
+
+The daily collector adds `eprel_repairability` to devices matched against the
+reviewed smartphone records in `data/eprel_smartphones.json`. Each record pairs
+a manufacturer's EU product information sheet with the EPREL registration from
+the label's QR code. The source review date is carried into the published data.
+The collector reads the reviewed file locally. It does not depend on live EPREL
+access.
+
+Matches require the manufacturer and exact model identifier. Uppercase and
+surrounding whitespace are normalized, while model suffixes are significant.
+Devices with agreeing registrations expose the EU class and index out of five.
+Differing variant values and registrations claimed by multiple devices appear
+only as source evidence. The import report tracks the matches, registrations
+without a device match, and any loss of previously published matches.
+
+To add a registration, verify that the QR code resolves to the smartphone
+entry and copy the model number, class and index from the product information
+sheet. Record the manufacturer page and review date. The
+[European Commission product page](https://energy-efficient-products.ec.europa.eu/product-list/smartphones-and-tablets_en)
+describes the label and links to the applicable rules.
+
 ## API authentication
 
 The current [official API documentation](https://www.ifixit.com/api-docs)

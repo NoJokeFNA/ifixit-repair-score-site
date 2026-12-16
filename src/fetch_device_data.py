@@ -22,6 +22,7 @@ from bs4 import BeautifulSoup
 from data_quality import DataQualityError, compare_snapshots, read_object_snapshot, read_snapshot, write_report
 from device_images import build_image_manifest, device_image
 from device_resolution import resolve_device, resolve_previous_names
+from eprel import annotate_eprel
 from french_method import refresh_french_method
 from french_repairability_scraper import FrenchRepairabilityScraper
 from french_source_verification import verify_known_sources
@@ -902,7 +903,9 @@ async def main_async() -> None:
             candidate_devices = read_snapshot(stage / "devices.json")
             if candidate_devices is None:
                 raise DataQualityError("Device generation did not produce a candidate snapshot")
+            eprel_report = annotate_eprel(candidate_devices)
             report = compare_snapshots(previous_sources, french_scores, previous_devices, candidate_devices)
+            report["eprel"] = eprel_report
             report["api"] = rate_limiter.stats()
             if french_method is not None:
                 report["french_method"] = {
