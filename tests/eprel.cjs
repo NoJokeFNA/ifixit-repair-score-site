@@ -1,5 +1,5 @@
 const {readFile} = require('node:fs/promises');
-const {site, device, assert} = require('./helpers.cjs');
+const {site, device, assert, root, path, fs} = require('./helpers.cjs');
 
 const source = {
  model_number: 'A3520', registration_id: 2402623, repairability_class: 'C', index: 2.82,
@@ -43,7 +43,7 @@ const params = page => new URL(page.url()).searchParams;
   await page.locator('#export').click();
   const csv = await readFile(await (await download).path(), 'utf8');
   assert.ok(csv.includes('"EU repairability class"'));
-  assert.ok(csv.includes('"C","2.82","matched","A3520","' + source.source_url + '"'));
+  assert.ok(csv.includes('"C","2.82","matched","A3520","' + source.source_url + '","EPREL, European Commission"'));
   await page.locator('.row-select').check();
   await page.locator('#open-comparison').click();
   assert.match(await page.locator('.compare-card').innerText(), /EU REPAIRABILITY\nClass C/);
@@ -54,5 +54,36 @@ const params = page => new URL(page.url()).searchParams;
   await page.locator('[data-scope="all"]').click();
   assert.match(await page.locator('tr').filter({hasText: 'Variant Phone'}).innerText(), /Varies by model/);
  }, options);
- console.log('EPREL display, filter, sorting, evidence, export and method URL passed');
+ const feedUrl = 'https://updates.example.test/eprel-live.json';
+ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+  .replace('name="eprel-snapshot-url" content=""', `name="eprel-snapshot-url" content="${feedUrl}"`);
+ const checkedAt = new Date(Date.now() - 60000).toISOString();
+ const freshFeed = {
+  schema_version: 1, checked_at: checkedAt, expires_at: new Date(Date.now() + 3600000).toISOString(),
+  attribution: 'EPREL, European Commission',
+  devices: {'iPhone_17': {...reviewed, brand: 'Example', checked_on: checkedAt.slice(0, 10)}},
+ };
+ const liveRows = options.overrides['devices_with_scores.json'].map(row => ({
+  ...row, model_identification: {model_numbers: ['A3520'], variants: []},
+ }));
+ for (const [label, feed, expected, unavailable] of [
+  ['fresh', freshFeed, ['iPhone 17'], false],
+  ['withdrawn', {...freshFeed, devices: {}}, [], false],
+  ['expired', {...freshFeed, expires_at: checkedAt}, [], true],
+  ['offline', null, [], true],
+  ['variant changed', {...freshFeed, devices: {'iPhone_17': {
+   ...freshFeed.devices.iPhone_17, sources: [{...source, model_number: 'A3521'}],
+  }}}, [], false],
+ ]) {
+  await site(async page => {
+   assert.equal(await page.locator('#eprel-freshness').isVisible(), unavailable, label);
+   await page.locator('[data-chart-system="eprel"]').click();
+   assert.deepEqual(await page.locator('.device-name').allTextContents(), expected, label);
+  }, {html, overrides: {...options.overrides, 'devices_with_scores.json': liveRows},
+   external: route => route.request().url() === feedUrl && feed
+    ? route.fulfill({json: feed, headers: {'access-control-allow-origin': '*'}})
+    : route.abort(),
+  });
+ }
+ console.log('EPREL display, filters, sources, export, feed freshness and method URL passed');
 })().catch(error => { console.error(error); process.exit(1); });

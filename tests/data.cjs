@@ -32,7 +32,7 @@ function parseCsv(text){const rows=[];let row=[],field='',quoted=false;for(let i
   const expected=devices.filter(d=>d.brand==='Fairphone'&&typeof d.repairability_score==='number');
   const pending=page.waitForEvent('download');await page.locator('#export').click();
   const dl=await pending;const csv=parseCsv(fs.readFileSync(await dl.path(),'utf8').replace(/^\uFEFF/,''));
-  assert.deepEqual(csv.shift(),['Device','Manufacturer','iFixit score','French repairability index','French index status','Rubric','iFixit source','EU repairability class','EU repairability index (out of 5)','EU repairability status','EPREL model numbers','EPREL sources']);
+  assert.deepEqual(csv.shift(),['Device','Manufacturer','iFixit score','French repairability index','French index status','Rubric','iFixit source','EU repairability class','EU repairability index (out of 5)','EU repairability status','EPREL model numbers','EPREL sources','EPREL attribution']);
   assert.equal(csv.length,expected.length);assert.equal(new Set(csv.map(r=>r[0])).size,expected.length);
   for(const r of csv){const d=expected.find(d=>d.name===r[0]);assert.ok(d);assert.equal(r[2],String(d.repairability_score));assert.equal(r[6],d.link);}
   await page.locator('#reset').click();

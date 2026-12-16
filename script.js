@@ -9,6 +9,52 @@ const has=d=>typeof d.repairability_score==='number'&&Number.isFinite(d.repairab
 const eprelClasses = ['E', 'D', 'C', 'B', 'A'];
 const chartBins = {ifixit: 11, french: 10, eprel: eprelClasses.length};
 const scoreColumns = {ifixit: 'score', french: 'france', eprel: 'eprel'};
+const eprelSnapshotUrl = $('meta[name="eprel-snapshot-url"]')?.content.trim();
+async function loadEprelSnapshot() {
+ if (!eprelSnapshotUrl) return null;
+ try {
+  const endpoint = new URL(eprelSnapshotUrl, location.href);
+  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) throw Error();
+  const response = await fetch(endpoint, {cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000)});
+  if (!response.ok) throw Error();
+  const snapshot = await response.json();
+  const checkedAt = Date.parse(snapshot.checked_at), expiresAt = Date.parse(snapshot.expires_at);
+  if (snapshot.schema_version !== 1 || snapshot.attribution !== 'EPREL, European Commission'
+      || !(checkedAt <= Date.now() && expiresAt > Date.now())
+      || !snapshot.devices || typeof snapshot.devices !== 'object' || Array.isArray(snapshot.devices)) throw Error();
+  return snapshot;
+ } catch {
+  const status = $('#eprel-freshness');
+  status.textContent = 'Current EU repairability data is unavailable.';
+  status.hidden = false;
+  return null;
+ }
+}
+function applyEprelSnapshot(devices, snapshot) {
+ if (!eprelSnapshotUrl) return;
+ for (const device of devices) {
+  // A configured feed is authoritative, including when a registration disappears.
+  delete device.eprel_repairability;
+  const ratings = snapshot?.devices;
+  if (!ratings || !Object.hasOwn(ratings, device.title)) continue;
+  const rating = ratings[device.title];
+  if (!rating || !device.brand || rating.brand !== device.brand
+      || rating.checked_on !== snapshot.checked_at.slice(0, 10)
+      || !['matched', 'ambiguous', 'variant_specific'].includes(rating.status)
+      || !Array.isArray(rating.sources) || !rating.sources.length) continue;
+  const validSources = rating.sources.every(source => source
+   && models(device).includes(source.model_number)
+   && Number.isSafeInteger(source.registration_id) && source.registration_id > 0
+   && source.source_url === `https://eprel.ec.europa.eu/qr/${source.registration_id}`
+   && eprelClasses.includes(source.repairability_class)
+   && Number.isFinite(source.index) && source.index >= 1 && source.index <= 5);
+  if (!validSources) continue;
+  const validRating = rating.status === 'matched'
+   ? rating.sources.every(source => source.index === rating.index && source.repairability_class === rating.repairability_class)
+   : rating.index === null && rating.repairability_class === null;
+  if (validRating) device.eprel_repairability = rating;
+ }
+}
 function eprelRank(device) {
  const rating = device.eprel_repairability;
  const rank = rating?.status === 'matched' ? eprelClasses.indexOf(rating.repairability_class) : -1;
@@ -30,11 +76,11 @@ function eprelEvidence(device) {
  const entries = rating.sources.map(source => `<div class="eprel-source">
   <a class="source-link" href="${url(source.source_url)}">EPREL ${esc(source.registration_id)} · ${esc(source.model_number)} ↗
    <small>Class ${esc(source.repairability_class)} · ${Number(source.index).toFixed(2)} / 5</small></a>
-  <a href="${url(source.evidence_url)}">Manufacturer product information ↗</a>
+  ${source.evidence_url ? `<a href="${url(source.evidence_url)}">Manufacturer product information ↗</a>` : ''}
  </div>`).join('');
  return `<div class="detail-section"><h3>EU repairability / Source evidence</h3>
   <p>These ratings apply to the EU model numbers listed below.</p>${entries}
-  <p>Sources reviewed ${esc(rating.checked_on)}.</p></div>`;
+  <p>Source: EPREL, European Commission. Checked ${esc(rating.checked_on)}.</p></div>`;
 }
 const status=d=>({ambiguous:'Variant unclear',conflicting:'Conflicting sources',not_found:'No data',matched:'Not verified'}[d.france_repairability?.status]||'Not verified');
 const grade=v=>v>=8?'good':v>=5?'medium':'bad',models=d=>d.model_identification?.model_numbers||[],find=id=>data.find(d=>d.id===id);
@@ -291,12 +337,13 @@ const revisions=[a,b].map(v=>`<article class="rubric-release"><h3>v${esc(v)}</h3
 const ai=rubric.versions.indexOf(a),bi=rubric.versions.indexOf(b);const between=rubric.versions.slice(Math.min(ai,bi)+1,Math.max(ai,bi));
 $('#rubric-diff').innerHTML=`<p class="rubric-summary">${esc(summary)}</p><div class="rubric-diff-scroll" role="region" aria-label="Rubric comparison table" tabindex="0"><table class="rubric-diff-table"><caption class="sr-only">Rubric criteria for versions ${esc(a)} and ${esc(b)}</caption><thead><tr><th>CRITERION</th><th>v${esc(a)}</th><th>v${esc(b)}</th></tr></thead><tbody>${rows.map(row=>{const diff=JSON.stringify(row.a)!==JSON.stringify(row.b);return `<tr class="${diff?'criterion-changed':''}"><th scope="row">${esc(row.name)}${diff?'<span class="change-label">Changed</span>':''}</th><td><strong>${readableRubric(row.a.weight)}</strong><p>${readableRubric(row.a.note)}</p></td><td><strong>${readableRubric(row.b.weight)}</strong><p>${readableRubric(row.b.note)}</p></td></tr>`;}).join('')}</tbody></table></div><div class="rubric-release-grid">${revisions}</div>${between.length?`<details class="intervening-revisions"><summary>Revision notes for ${between.length} intervening ${between.length===1?'version':'versions'}</summary>${between.map(v=>`<section><h3>v${esc(v)}</h3>${sourceList(rubricItems('revisions',v),'No revision notes listed in the source snapshot.')}</section>`).join('')}</details>`:''}`;icons();}
 function compareRubrics(){const versions=[...new Set(s.selected.map(find).map(d=>d?.scorecard_version).filter(v=>rubric?.versions.includes(v)))].sort((a,b)=>rubric.versions.indexOf(a)-rubric.versions.indexOf(b));if(versions.length>1){$('#rubric-left').value=versions[0];$('#rubric-right').value=versions[versions.length-1];}else if(s.view==='method'&&rubric){const current=$('#rubric-version').value;const index=rubric.versions.indexOf(current);$('#rubric-left').value=rubric.versions[Math.max(0,index-1)];$('#rubric-right').value=current;}s.compareMode='rubrics';view('comparison');}
-function exportCsv(){const rows=[['Device','Manufacturer','iFixit score','French repairability index','French index status','Rubric','iFixit source','EU repairability class','EU repairability index (out of 5)','EU repairability status','EPREL model numbers','EPREL sources'],...filtered.map(d=>[d.name,d.brand||'',has(d)?d.repairability_score:'',fr(d)??'',d.france_repairability?.status||'',d.scorecard_version||'',d.link,
+function exportCsv(){const rows=[['Device','Manufacturer','iFixit score','French repairability index','French index status','Rubric','iFixit source','EU repairability class','EU repairability index (out of 5)','EU repairability status','EPREL model numbers','EPREL sources','EPREL attribution'],...filtered.map(d=>[d.name,d.brand||'',has(d)?d.repairability_score:'',fr(d)??'',d.france_repairability?.status||'',d.scorecard_version||'',d.link,
   eprelClasses[eprelRank(d)] || '',
   eprelRank(d) === null ? '' : d.eprel_repairability.index.toFixed(2),
   d.eprel_repairability?.status || 'not_found',
   [...new Set(d.eprel_repairability?.sources?.map(source => source.model_number))].join(' | '),
-  d.eprel_repairability?.sources?.map(source => source.source_url).join(' | ') || ''
+  d.eprel_repairability?.sources?.map(source => source.source_url).join(' | ') || '',
+  d.eprel_repairability ? 'EPREL, European Commission' : ''
  ])];const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n'),href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download='repair-scores.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);notice('export-status', `${num(filtered.length)} devices exported.`);}
 document.addEventListener('click',e=>{const copy=e.target.closest('[data-copy-link]');if(copy){e.preventDefault();if(navigator.clipboard)navigator.clipboard.writeText(copy.href).then(()=>notice('copy-status', 'Device link copied.')).catch(()=>notice('copy-status', 'Copy the device link from the address bar.'));else notice('copy-status', 'Copy the device link from the address bar.');return;}
 const t=e.target.closest('button,a[data-detail]');if(!t)return;if(t.matches('a[data-detail]')){if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();}const wasApplying=applyingRoute;applyingRoute=true;try{if(t.dataset.methodSystem){if(s.view!=='method')view('method');selectMethodSystem(t.dataset.methodSystem);}if(t.dataset.chartSystem){s.chartSystem=t.dataset.chartSystem;s.score=null;s.page=1;if(s.sort!=='name'){s.sort=scoreColumns[s.chartSystem];s.direction=-1;}render();}if(t.dataset.image)showPhoto(t.dataset.image);if(t.dataset.view)view(t.dataset.view);if(t.dataset.compareMode){s.compareMode=t.dataset.compareMode;comparison();writeRoute();}if(t.hasAttribute('data-rubric-compare'))compareRubrics();if(t.hasAttribute('data-explorer'))view('explorer');if(t.hasAttribute('data-method'))view('method');if(t.dataset.detail){
@@ -451,5 +498,5 @@ async function loadDatasetStatus(){
   label.dateTime=date.toISOString();label.title='Last published dataset change: '+date.toISOString()+' (UTC)';
  }catch{label.textContent='Update date unavailable';note.hidden=false;note.textContent='The last dataset change date could not be verified.';}
 }
-async function init(){fetch('french-method.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{frenchMethod=value;renderFrenchMethod();}).catch(()=>{$('#french-method-content').textContent='French methodology could not be loaded. Please reload the page.';});try{const imageResponse=await fetch('images.json',{cache:'no-cache'});if(imageResponse.ok)images=await imageResponse.json();}catch{}try{const res=await fetch('devices_with_scores.json',{cache:'no-cache'});if(!res.ok)throw Error();const json=await res.json();if(!Array.isArray(json))throw Error();data=json.map((d,i)=>({...d,id:'d'+i}));data.forEach(indexDevice);$('#stat-all').textContent=num(data.length);$('#stat-scored').textContent=num(data.filter(has).length);$('#stat-france').textContent=num(data.filter(d=>fr(d)!==null).length);$('#stat-eprel').textContent=num(data.filter(d=>eprelRank(d)!==null).length);$('#nav-count').textContent=num(data.length);const brands=[...new Set(data.map(d=>d.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));$('#brand').innerHTML='<option value="">All manufacturers</option>'+brands.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join('')+'<option value="__unknown">Not identified</option>';}catch{$('#device-rows').innerHTML='<tr><td colspan="8" class="empty-state" role="alert">The dataset could not be loaded. Please reload the page.</td></tr>';$('#result-count').textContent='Load error';notice('The dataset could not be loaded.');}try{const res=await fetch('rubric.json',{cache:'no-cache'});if(!res.ok)throw Error();rubric=await res.json();$('#rubric-version').innerHTML=[...rubric.versions].reverse().map(v=>`<option value="${esc(v)}">v${esc(v)}</option>`).join('');const options=[...rubric.versions].reverse().map(v=>`<option value="${esc(v)}">v${esc(v)}</option>`).join('');$('#rubric-left').innerHTML=options;$('#rubric-right').innerHTML=options;$('#rubric-left').value=rubric.versions.includes('2.3')?'2.3':rubric.versions[Math.max(0,rubric.versions.length-2)];$('#rubric-right').value=rubric.versions.includes('2.4')?'2.4':rubric.versions[rubric.versions.length-1];showRubric();if(s.view==='comparison')comparison();}catch{$('#rubric-content').innerHTML='<p>Rubric unavailable. The original methodology is linked above.</p>';}if(data.length){routeReady=true;applyRoute();}loadDatasetStatus();icons();}init();
+async function init(){const eprelSnapshot=loadEprelSnapshot();fetch('french-method.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(value=>{frenchMethod=value;renderFrenchMethod();}).catch(()=>{$('#french-method-content').textContent='French methodology could not be loaded. Please reload the page.';});try{const imageResponse=await fetch('images.json',{cache:'no-cache'});if(imageResponse.ok)images=await imageResponse.json();}catch{}try{const res=await fetch('devices_with_scores.json',{cache:'no-cache'});if(!res.ok)throw Error();const json=await res.json();if(!Array.isArray(json))throw Error();applyEprelSnapshot(json,await eprelSnapshot);data=json.map((d,i)=>({...d,id:'d'+i}));data.forEach(indexDevice);$('#stat-all').textContent=num(data.length);$('#stat-scored').textContent=num(data.filter(has).length);$('#stat-france').textContent=num(data.filter(d=>fr(d)!==null).length);$('#stat-eprel').textContent=num(data.filter(d=>eprelRank(d)!==null).length);$('#nav-count').textContent=num(data.length);const brands=[...new Set(data.map(d=>d.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));$('#brand').innerHTML='<option value="">All manufacturers</option>'+brands.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join('')+'<option value="__unknown">Not identified</option>';}catch{$('#device-rows').innerHTML='<tr><td colspan="8" class="empty-state" role="alert">The dataset could not be loaded. Please reload the page.</td></tr>';$('#result-count').textContent='Load error';notice('The dataset could not be loaded.');}try{const res=await fetch('rubric.json',{cache:'no-cache'});if(!res.ok)throw Error();rubric=await res.json();$('#rubric-version').innerHTML=[...rubric.versions].reverse().map(v=>`<option value="${esc(v)}">v${esc(v)}</option>`).join('');const options=[...rubric.versions].reverse().map(v=>`<option value="${esc(v)}">v${esc(v)}</option>`).join('');$('#rubric-left').innerHTML=options;$('#rubric-right').innerHTML=options;$('#rubric-left').value=rubric.versions.includes('2.3')?'2.3':rubric.versions[Math.max(0,rubric.versions.length-2)];$('#rubric-right').value=rubric.versions.includes('2.4')?'2.4':rubric.versions[rubric.versions.length-1];showRubric();if(s.view==='comparison')comparison();}catch{$('#rubric-content').innerHTML='<p>Rubric unavailable. The original methodology is linked above.</p>';}if(data.length){routeReady=true;applyRoute();}loadDatasetStatus();icons();}init();
 })();
