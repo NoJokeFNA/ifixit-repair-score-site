@@ -35,3 +35,4 @@ jobs:
           node tests/france.cjs
           node tests/images.cjs
           node tests/navigation.cjs
+          node tests/eprel.cjs
