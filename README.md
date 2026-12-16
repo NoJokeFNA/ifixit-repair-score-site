@@ -8,24 +8,33 @@ Python 3.13 project that builds a JSON with device repairability information fro
 - Deployment: GitHub Pages via Actions
 
 Workflows:
-- build-json-to-pages.yml: builds devices_with_scores.json and commits it directly to the gh-pages branch (manual dispatch or daily at 03:00 UTC).
+- sync-json-to-pages.yml: builds devices_with_scores.json and commits it directly to the gh-pages branch after a manual dispatch with confirmed API quota.
 - pages.yml: deploys the gh-pages branch to GitHub Pages when files there change.
 - ci.yml: runs Ruff and Python regression tests on master.
+
+The full import is paused in GitHub Actions. A ten-device sample used one
+content call and one other call per device. The device pages alone for a full
+catalog of about 2,100 devices exceed the Community allowance of 1,000 content
+calls. Before re-enabling the workflow, verify the account has enough quota for
+the full run, including shared requests for guides and rubrics. Dispatch requires
+`confirm_full_import` to be enabled. Reducing the request rate does not reduce
+the number of calls.
+[iFixit API pricing](https://www.ifixit.com/Developers/Pricing)
 
 Local run example:
 - python src/fetch_device_data.py --categories "iPhone" "Android Phone" --scores-output devices_with_scores.json
 - iFixit API reads share one request budget across workers and retries, capped at 128 requests per second by default with up to 32 workers. Use `--api-rate 4` for the previous conservative ceiling, or select another ceiling such as 16 or 64. A 429 response applies `Retry-After` to all workers, halves the rate, and recovers gradually after successful responses. Every device and variant is still fetched on every import; no stale device cache is substituted.
 - The quality report includes API request counts, configured/current rate and observed throttling, so production timings can be compared with the actual request budget.
-- Manual runs of **Build JSON to gh-pages** accept a positive numeric rate ceiling, including 16, 32, 64 or 128. Scheduled runs use 128 as their ceiling, with the same automatic throttling response. Concurrency remains capped at 32 connections even for higher ceilings; the script rejects zero, negative and non-finite rates before contacting the source.
+- Manual runs of **Build JSON to gh-pages** accept a positive numeric rate ceiling, including 16, 32, 64 or 128. Concurrency remains capped at 32 connections even for higher ceilings; the script rejects zero, negative and non-finite rates before contacting the source.
 - Correlated 429 replies from already-running requests cause one rate reduction per shared cooldown, rather than one reduction per thread. Recovery stays below the observed failing rate for the remainder of the import, avoiding repeated acceleration back into the same limit.
 
 Rubric maintenance:
 - Rubric tables are fetched from the wiki JSON API (`contents_rendered`), avoiding the themed HTML page and its inline CSS/scripts.
-- The daily build probes version numbers 1.0 through 10.9 (one minor digit), including gaps.
+- The full build probes version numbers 1.0 through 10.9 (one minor digit), including gaps.
 - New criteria are added automatically when the source scoring table uses the existing layout.
 - Missing previously published versions or an unrecognized scoring table fail the build and preserve the previous rubric output.
 - Python regression tests: `PYTHONPATH=src python -m unittest discover -s tests -v`.
-- Before publishing, the daily workflow runs browser checks for every generated version, including its details dialog, sorting, and a simulated future criterion. Changes to iFixit's URL scheme, version numbering, or table layout may require a parser update.
+- Before publishing, the publishing workflow runs browser checks for every generated version, including its details dialog, sorting, and a simulated future criterion. Changes to iFixit's URL scheme, version numbering, or table layout may require a parser update.
 
 French score matching:
 - Production fetches use the public WooCommerce Store API, selecting only product identity, description fields and score data. The current 601-product catalogue takes seven product pages of up to 100 items plus one category lookup, instead of 38 themed HTML pages. Product IDs, source URLs, category count and pagination totals are verified before replacement. The HTML reader remains available for independent parity checks.
@@ -38,7 +47,7 @@ French score matching:
 - `france_repairability` contains `status` (`matched`, `conflicting`, `not_found`), `score`, and the original source product names, URLs, scores and calculation dates. The scalar `france_repairability_score` remains available for existing consumers.
 - Fetches verify the advertised product count and unique product URLs across every page. Timeouts are retried; missing pages, changed markup and invalid scores stop the build before the French output is replaced.
 - Intentionally conservative: a source listing without 5G cannot establish a score for a 5G device. Missing matches do not mean the device is unrepairable. Additional aliases require model-specific evidence and regression tests.
-- Coordinate rollout with the `gh-pages` frontend containing `tests/france.cjs`; the daily publication workflow requires that check. Keep the Beta label until outstanding source conflicts and model aliases have been reviewed.
+- Coordinate rollout with the `gh-pages` frontend containing `tests/france.cjs`; the publication workflow requires that check. Keep the Beta label until outstanding source conflicts and model aliases have been reviewed.
 
 ## API authentication
 
@@ -49,7 +58,7 @@ brownouts during December 2026. Anonymous reads still work during the transition
 Sign in to iFixit and create a personal API key at
 [User → API keys](https://www.ifixit.com/User/api_keys). Copy it once and store it
 as the repository Actions secret **IFIXIT_TOKEN** (Settings → Secrets and variables
-→ Actions). The daily workflow passes this secret only to the Python collector;
+→ Actions). The publishing workflow passes this secret only to the Python collector;
 it is never placed in the public JSON or browser assets. Use a read-only key for
 this collector and monitor its expiry (keys last at most one year).
 
@@ -70,15 +79,15 @@ Import quality monitoring:
 - Exact source titles retain repeated spaces and special characters when encoded as API URLs. Search-style normalization must not change a device's identity.
 - A confirmed device HTTP 404 is recorded in `source_removals` and removes the unavailable device from publication with a warning. Device/variant authentication errors, server failures, rate limits and malformed data still block publication. A variant-endpoint 404 must not be mistaken for deletion of the device.
 - Successful device reads store `wikiid`, `wiki_namespace`, and explicit redirect evidence. Renames are compared by a persisted wiki ID or a verified redirect from a previously published name. A unique, complete model-number set with matching brand and reference URLs can establish a rename when an old name disappears; overlapping or ambiguous model sets and name similarity alone are insufficient. The report records the matching method. Redirect loops and conflicting identities are rejected.
-- A redirect to the `WIKI` namespace does not provide category variants. The report identifies this case, and previously published variants are never copied into the new snapshot to conceal missing source evidence. Verified changes from successful variant responses, and explicit moves into `WIKI`, are reported as warnings rather than permanently blocking the daily job. Unexplained variant losses remain guarded.
+- A redirect to the `WIKI` namespace does not provide category variants. The report identifies this case, and previously published variants are never copied into the new snapshot to conceal missing source evidence. Verified changes from successful variant responses, and explicit moves into `WIKI`, are reported as warnings rather than permanently blocking the import. Unexplained variant losses remain guarded.
 - An unexplained loss of at least 10% of previously published source URLs, devices, French scores, iFixit scores, model identifications, or named regional variants blocks the import. Confirmed device deletions and verified source variant changes are excluded from the blocking threshold but remain visible in losses and warnings. Added records cannot hide lost records. Smaller losses are recorded as warnings.
 - A manufacturer with at least three French scores losing half or more of them also blocks the import, even if its global share is small. A device with at least three named regional variants losing half or more of them is protected in the same way.
-- `--quality-report PATH` writes counts, exact lost identities, errors and warnings as JSON. The daily workflow adds a GitHub Actions summary and retains the report as an artifact for 30 days, including failed runs.
+- `--quality-report PATH` writes counts, exact lost identities, errors and warnings as JSON. The publishing workflow adds a GitHub Actions summary and retains the report as an artifact for 30 days, including failed runs.
 - Unexplained large losses require source review before deliberately changing a baseline; confirmed device deletions remain automatic, visible warnings.
 
 ## Explorer and French methodology publication
 
-`gh-pages` contains the redesigned English explorer. The daily import now also
+`gh-pages` contains the redesigned English explorer. The full import also
 passes `--french-method-output gh-pages/french-method.json` and
 `--images-output gh-pages/images.json`. Device image metadata is read from the
 already fetched iFixit wiki response; no second device traversal or public API
@@ -105,7 +114,7 @@ artifact records the grid version, hash and source.
 
 `data/french_source_verifications.json` retains individually reviewed source
 discrepancies. For the iPhone 12 64GB RED, the catalogue field reports 4.8 while
-the attached calculation sheet reports 59.6/100, rounded to 6.0/10. The daily job
+the attached calculation sheet reports 59.6/100, rounded to 6.0/10. The import
 rechecks the attachment and its reviewed content hash before reusing that result.
 A changed or detached sheet is marked for review and cannot yield a matched
 scalar score. Both catalogue and sheet values remain in the source evidence.
@@ -113,11 +122,11 @@ Conflicting sources and unresolved configurations are never reduced to a minimum
 or average to manufacture an official device score.
 
 The repository publishes directly from the `gh-pages` branch. After a validated
-daily update, the workflow explicitly requests its configured Pages branch build
+data update, the workflow explicitly requests its configured Pages branch build
 with the Pages API: pushes made with `GITHUB_TOKEN` do not trigger another build
 on their own. This preserves the existing gh-pages-only deployment policy.
 
-The frontend displays the last dataset change from `data-status.json`. The daily
+The frontend displays the last dataset change from `data-status.json`. The publishing
 workflow commits and requests a Pages build when published data or assets change.
 Each check is recorded in the GitHub Actions run summary, including checks that
 find no changes. Frontend npm updates are built and tested in their PR. The asset
