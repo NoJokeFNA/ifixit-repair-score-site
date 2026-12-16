@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from data_quality import DataQualityError, read_object_snapshot
 
 EPREL_SNAPSHOT = Path(__file__).resolve().parent.parent / "data/eprel_smartphones.json"
+# Commission Delegated Regulation (EU) 2023/1669, Annex II, Table 4.
+CLASS_MINIMUM_INDEX = (("A", 4.00), ("B", 3.35), ("C", 2.55), ("D", 1.75), ("E", 1.00))
 
 
 def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) -> dict:
@@ -41,10 +43,10 @@ def annotate_eprel(devices: list[dict], snapshot_path: Path = EPREL_SNAPSHOT) ->
             or type(registration) is not int
             or registration <= 0
             or registration in registrations
-            or grade not in ("A", "B", "C", "D", "E")
             or type(index) not in (int, float)
             or not math.isfinite(index)
             or not 1 <= index <= 5
+            or grade != next(grade for grade, lower in CLASS_MINIMUM_INDEX if index >= lower)
             or parsed is None
             or parsed.scheme != "https"
             or not parsed.hostname

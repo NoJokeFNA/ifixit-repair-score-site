@@ -47,10 +47,14 @@ reviewed smartphone records in `data/eprel_smartphones.json`. Each record pairs
 a manufacturer's EU product information sheet with the EPREL registration from
 the label's QR code. The source review date is carried into the published data.
 The collector reads the reviewed file locally. It does not depend on live EPREL
-access.
+access. Article 17 of [Implementing Regulation (EU) 2024/994](https://eur-lex.europa.eu/eli/reg_impl/2024/994/oj)
+provides for API access to public values, labels and product information sheets
+subject to the EPREL terms of use. Verify the supported endpoint, access
+requirements and limits before replacing the reviewed file with API data.
 
 Matches require the manufacturer and exact model identifier. Uppercase and
 surrounding whitespace are normalized, while model suffixes are significant.
+The importer checks the published class against the official index thresholds.
 Devices with agreeing registrations expose the EU class and index out of five.
 Differing variant values and registrations claimed by multiple devices appear
 only as source evidence. The import report tracks the matches, registrations

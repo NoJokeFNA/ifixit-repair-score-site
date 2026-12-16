@@ -55,8 +55,15 @@ class EprelTests(unittest.TestCase):
         self.assertTrue(all(row["eprel_repairability"]["index"] is None for row in rows[:2]))
         self.assertNotIn("eprel_repairability", rows[2])
 
+    def test_eu_class_thresholds_include_the_lower_bound(self):
+        for grade, index in (("A", 4), ("B", 3.35), ("C", 2.55), ("D", 1.75), ("E", 1)):
+            with self.subTest(grade=grade, index=index):
+                row = device("A3520")
+                self.annotate([row], label(grade=grade, index=index))
+                self.assertEqual(row["eprel_repairability"]["repairability_class"], grade)
+
     def test_invalid_or_duplicate_source_does_not_modify_devices(self):
-        for records in ((label(index=True),), (label(grade="G"),), (label(), label())):
+        for records in ((label(index=True),), (label(grade="G"),), (label(grade="B"),), (label(), label())):
             with self.subTest(records=records), self.assertRaises(DataQualityError):
                 row = device("A3520")
                 try:
