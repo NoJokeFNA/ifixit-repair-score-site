@@ -341,3 +341,22 @@ summary {min-block-size: 44px; padding-block: 0.6em}
  }
  .nav-item[aria-current="page"] {border-inline-start: 2px solid Highlight}
 }
+
+.table-scroll table #sort-eprel {width: 13%}
+.metrics-row {grid-template-columns: repeat(4, minmax(0, 1fr))}
+.metrics-row > div > span:last-child {white-space: normal}
+.eprel-rating {font-weight: 650; white-space: nowrap}
+.eprel-rating small {font-weight: 400}
+.detail-scores .eprel-detail-rating {grid-column: 1 / -1}
+.eprel-source + .eprel-source {margin-top: 12px}
+.eprel-source > a:last-child {font-size: 13px}
+.eprel-method-content {padding: 20px}
+.eprel-method-content p, .eprel-method-content li {line-height: 1.6}
+.eprel-method-content ul {padding-inline-start: 20px}
+
+@media (max-width: 540px) {
+ .table-scroll table #sort-eprel {width: 1%}
+ .metrics-row {grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0}
+ .metrics-row > div:nth-child(odd) {padding-left: 0}
+ .metrics-row > div:nth-child(even) {border-right: 0}
+}

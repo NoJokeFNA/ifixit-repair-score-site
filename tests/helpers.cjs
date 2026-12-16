@@ -18,6 +18,7 @@ async function site(run, options = {}) {
     if (Object.hasOwn(options.overrides || {}, name)) {
       return route.fulfill({contentType: 'application/json', body: JSON.stringify(options.overrides[name])});
     }
+    if (name === 'index.html' && options.html) return route.fulfill({contentType: 'text/html', body: options.html});
     const file = path.resolve(root, name);
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({status: 404, body: 'Not found'});
     return route.fulfill({path: file});
