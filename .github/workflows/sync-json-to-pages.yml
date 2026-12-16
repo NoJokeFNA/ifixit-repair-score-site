@@ -1,5 +1,5 @@
-name: iFixit API authentication check
-run-name: iFixit API authentication check (three read requests)
+name: iFixit ten-device quota sample
+run-name: iFixit quota sample (ten devices, at most twenty reads)
 
 on:
   workflow_dispatch:
@@ -7,11 +7,11 @@ on:
 permissions: {}
 
 jobs:
-  verify-token:
+  sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
-      - name: Check authentication and read access
+      - name: Read category and variant data for ten devices
         env:
           IFIXIT_TOKEN: ${{ secrets.IFIXIT_TOKEN }}
         run: |
@@ -20,16 +20,35 @@ jobs:
             echo "::error::The IFIXIT_TOKEN repository secret is unavailable."
             exit 1
           fi
-          headers="$(mktemp)"
-          for endpoint in 'user' 'guides?limit=1' 'wikis/CATEGORY/iPhone_17'; do
-            status="$(curl --silent --show-error --max-time 15 \
-              --dump-header "$headers" --output /dev/null --write-out '%{http_code}' \
-              --header "Authorization: Bearer $IFIXIT_TOKEN" \
-              "https://www.ifixit.com/api/2.0/$endpoint")"
-            printf '%s HTTP %s\n' "$endpoint" "$status"
-            awk 'tolower($0) ~ /^(x-[a-z0-9-]*ratelimit[a-z0-9-]*|ratelimit[a-z0-9-]*|retry-after): [0-9]+\r?$/ { print }' "$headers"
-            if [[ "$status" != 200 ]]; then
-              echo "::error::iFixit returned HTTP $status for $endpoint."
-              exit 1
-            fi
+          sample_dir="$(mktemp -d)"
+          trap 'rm -rf "$sample_dir"' EXIT
+          headers="$sample_dir/headers"
+          body="$sample_dir/body"
+          total=0
+          quota_headers=0
+          for title in iPhone_14 iPhone_15 iPhone_16 iPhone_17_Pro Fairphone_5 Google_Pixel_8 Google_Pixel_9 Google_Pixel_10 Samsung_Galaxy_S24 Samsung_Galaxy_S25; do
+            for suffix in '' '/topic_variants'; do
+              total=$((total + 1))
+              status="$(curl --silent --show-error --max-time 12 \
+                --dump-header "$headers" --output "$body" --write-out '%{http_code}' \
+                --header "Authorization: Bearer $IFIXIT_TOKEN" \
+                "https://www.ifixit.com/api/2.0/wikis/CATEGORY/$title$suffix")"
+              printf '%s%s HTTP %s\n' "$title" "$suffix" "$status"
+              count="$(awk -F: 'tolower($1) ~ /(quota|rate.?limit|retry-after)/ { n++ } END { print n+0 }' "$headers")"
+              quota_headers=$((quota_headers + count))
+              awk -F: 'tolower($1) ~ /(quota|rate.?limit|retry-after)/ && $2 ~ /^ [0-9]+\r?$/ { print }' "$headers"
+              if [[ "$status" != 200 ]]; then
+                echo "::error::Stopped after $total requests on HTTP $status."
+                exit 1
+              fi
+              if [[ -z "$suffix" ]]; then
+                jq -e '(.wikiid | type == "number") and (.title | type == "string")' "$body" > /dev/null
+                jq -r '"Repairability score present: " + ((.repairability_score != null) | tostring)' "$body"
+              else
+                jq -er '.topic_variants | if type == "array" then "Regional variants: " + (length | tostring) else error("Invalid variants response") end' "$body"
+              fi
+              sleep 1
+            done
           done
+          printf 'Total HTTP requests: %s\n' "$total"
+          printf 'Quota or rate-limit response headers observed: %s\n' "$quota_headers"
